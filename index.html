@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Flip Book Maker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=DM+Sans:wght@300;400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --ink: #1a1a2e;
+    --paper: #f7f3ed;
+    --accent: #e8522a;
+    --muted: #8a8480;
+    --line: #d8d2c8;
+    --white: #ffffff;
+    --success: #2e7d52;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 300;
+    min-height: 100vh;
+  }
+
+  /* ── HEADER ── */
+  header {
+    border-bottom: 1.5px solid var(--ink);
+    padding: 18px 40px;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+  }
+  header h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.6rem;
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+  header h1 span { color: var(--accent); }
+  header p {
+    font-size: 0.78rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* ── STEP RAIL ── */
+  .steps {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 0 40px;
+  }
+  .step {
+    padding: 14px 24px 12px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 3px solid transparent;
+    cursor: default;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: color 0.2s;
+  }
+  .step.active { color: var(--ink); border-bottom-color: var(--accent); }
+  .step .num {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 0.65rem;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .step.done .num { background: var(--success); border-color: var(--success); color: white; }
+
+  /* ── MAIN ── */
+  main { max-width: 960px; margin: 0 auto; padding: 48px 40px; }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* ── UPLOAD PANEL ── */
+  .upload-zone {
+    border: 2px dashed var(--line);
+    border-radius: 4px;
+    padding: 80px 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+  }
+  .upload-zone:hover, .upload-zone.dragging {
+    border-color: var(--accent);
+    background: rgba(232,82,42,0.04);
+  }
+  .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .upload-icon {
+    width: 52px; height: 52px;
+    margin: 0 auto 20px;
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.4rem;
+  }
+  .upload-zone h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.4rem;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  .upload-zone p { font-size: 0.85rem; color: var(--muted); }
+  .upload-zone .requirement {
+    display: inline-block;
+    margin-top: 20px;
+    padding: 6px 14px;
+    border: 1px solid var(--line);
+    border-radius: 2px;
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .error-msg {
+    background: #fef0ec;
+    border: 1px solid var(--accent);
+    border-radius: 3px;
+    padding: 12px 16px;
+    font-size: 0.85rem;
+    color: var(--accent);
+    margin-top: 16px;
+    display: none;
+  }
+  .error-msg.show { display: block; }
+
+  /* ── CROP PANEL ── */
+  #crop-panel { }
+  .crop-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+  }
+  .crop-header h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.3rem;
+    font-weight: 700;
+  }
+  .crop-header p { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+
+  .crop-workspace {
+    background: #111;
+    border-radius: 4px;
+    overflow: hidden;
+    position: relative;
+    display: inline-block;
+    cursor: crosshair;
+    user-select: none;
+    max-width: 100%;
+  }
+  #preview-video {
+    display: block;
+    max-width: 100%;
+    max-height: 480px;
+  }
+  #crop-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .crop-shade {
+    position: absolute;
+    background: rgba(0,0,0,0.55);
+    pointer-events: none;
+  }
+  .crop-box {
+    position: absolute;
+    border: 2px solid var(--accent);
+    pointer-events: none;
+    box-shadow: 0 0 0 1px rgba(0,0,0,0.5);
+  }
+  .crop-box::before, .crop-box::after {
+    content: '';
+    position: absolute;
+    background: var(--accent);
+  }
+  /* corner handles */
+  .handle {
+    position: absolute;
+    width: 10px; height: 10px;
+    background: white;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: all;
+    cursor: pointer;
+  }
+
+  .crop-info {
+    display: flex;
+    gap: 24px;
+    margin-top: 16px;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .crop-info span { font-weight: 500; color: var(--ink); }
+
+  /* video controls */
+  .video-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    padding: 10px 22px;
+    border: 1.5px solid var(--ink);
+    background: transparent;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.8rem;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: background 0.15s, color 0.15s;
+  }
+  .btn:hover { background: var(--ink); color: var(--white); }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+  .btn.primary:hover { background: #c9441e; border-color: #c9441e; }
+  .btn.ghost { border-color: var(--line); color: var(--muted); }
+  .btn.ghost:hover { background: var(--line); color: var(--ink); }
+  .btn:disabled { opacity: 0.4; cursor: default; }
+  .btn:disabled:hover { background: transparent; color: var(--ink); }
+
+  input[type=range] {
+    flex: 1;
+    min-width: 120px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  /* ── SETTINGS ── */
+  .settings-row {
+    display: flex;
+    gap: 24px;
+    align-items: flex-end;
+    margin-top: 32px;
+    flex-wrap: wrap;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .field label {
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .field select, .field input[type=number] {
+    padding: 9px 12px;
+    border: 1.5px solid var(--line);
+    border-radius: 2px;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 0.85rem;
+    background: white;
+    color: var(--ink);
+    min-width: 140px;
+  }
+  .field select:focus, .field input[type=number]:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+
+  /* ── EXPORT PANEL ── */
+  .export-box {
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 40px;
+    text-align: center;
+    background: white;
+  }
+  .export-box h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: 1.5rem;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+  .export-box p { font-size: 0.85rem; color: var(--muted); margin-bottom: 28px; }
+
+  .progress-wrap {
+    width: 100%;
+    max-width: 400px;
+    margin: 0 auto 24px;
+  }
+  .progress-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.75rem;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .progress-bar {
+    height: 4px;
+    background: var(--line);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    width: 0%;
+    transition: width 0.1s;
+  }
+
+  .frame-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+    gap: 6px;
+    margin-top: 32px;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  .frame-thumb {
+    aspect-ratio: 1;
+    object-fit: cover;
+    border-radius: 2px;
+    border: 1px solid var(--line);
+  }
+  .frame-num {
+    font-size: 0.62rem;
+    color: var(--muted);
+    text-align: center;
+    margin-top: 3px;
+  }
+
+  .done-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 20px;
+    background: #e8f5ee;
+    color: var(--success);
+    border-radius: 99px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    margin-bottom: 24px;
+  }
+  .done-badge svg { width: 16px; height: 16px; }
+
+  canvas#hidden-canvas { display: none; }
+
+  @media (max-width: 600px) {
+    header, .steps, main { padding-left: 20px; padding-right: 20px; }
+    .settings-row { flex-direction: column; }
+    .export-box { padding: 28px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Flip<span>Book</span> Maker</h1>
+  <p>Video · Crop · Print</p>
+</header>
+
+<nav class="steps">
+  <div class="step active" id="s1"><span class="num">1</span> Upload</div>
+  <div class="step" id="s2"><span class="num">2</span> Crop &amp; Trim</div>
+  <div class="step" id="s3"><span class="num">3</span> Export Frames</div>
+</nav>
+
+<main>
+
+  <!-- PANEL 1: UPLOAD -->
+  <div class="panel active" id="upload-panel">
+    <div class="upload-zone" id="drop-zone">
+      <input type="file" id="file-input" accept="video/*">
+      <div class="upload-icon">▶</div>
+      <h2>Drop your video here</h2>
+      <p>or click to browse files</p>
+      <span class="requirement">5 – 30 seconds · MP4, MOV, WebM</span>
+    </div>
+    <div class="error-msg" id="error-msg"></div>
+  </div>
+
+  <!-- PANEL 2: CROP -->
+  <div class="panel" id="crop-panel">
+    <div class="crop-header">
+      <div>
+        <h2>Crop &amp; Preview</h2>
+        <p>Drag to draw the crop region. Drag the box to reposition it.</p>
+      </div>
+      <button class="btn ghost" id="back-btn">← Back</button>
+    </div>
+
+    <div class="crop-workspace" id="crop-workspace">
+      <video id="preview-video" muted playsinline></video>
+      <div id="crop-overlay">
+        <!-- shades + box injected by JS -->
+      </div>
+    </div>
+
+    <div class="crop-info">
+      Crop region: <span id="crop-dims">none selected</span>
+      &nbsp;·&nbsp; Video size: <span id="vid-dims">—</span>
+    </div>
+
+    <div class="video-controls">
+      <button class="btn" id="play-pause-btn">▶ Play</button>
+      <input type="range" id="scrub" min="0" max="100" value="0" step="0.1">
+      <span id="time-display" style="font-size:0.8rem;color:var(--muted);min-width:90px">0.0 / 0.0s</span>
+    </div>
+
+    <div class="settings-row">
+      <div class="field">
+        <label>Number of frames</label>
+        <input type="number" id="frame-count" value="60" min="10" max="120">
+      </div>
+      <div class="field">
+        <label>Frame image format</label>
+        <select id="img-format">
+          <option value="image/jpeg">JPEG (smaller files)</option>
+          <option value="image/png">PNG (lossless)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Scale / print size</label>
+        <select id="scale-select">
+          <option value="1">Original size</option>
+          <option value="0.75">75% — compact</option>
+          <option value="0.5">50% — small</option>
+          <option value="1.5">150% — large print</option>
+          <option value="2">200% — poster</option>
+        </select>
+      </div>
+      <button class="btn primary" id="export-btn" disabled>Extract Frames →</button>
+    </div>
+  </div>
+
+  <!-- PANEL 3: EXPORT -->
+  <div class="panel" id="export-panel">
+    <div class="export-box">
+      <div class="done-badge" id="done-badge" style="display:none">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+        Frames ready to download
+      </div>
+      <h2 id="export-title">Extracting frames…</h2>
+      <p id="export-subtitle">Please wait while your flip book frames are prepared.</p>
+      <div class="progress-wrap">
+        <div class="progress-label">
+          <span id="prog-label">Processing</span>
+          <span id="prog-pct">0%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" id="prog-fill"></div></div>
+      </div>
+      <button class="btn primary" id="download-btn" style="display:none">⬇ Download ZIP</button>
+      <button class="btn ghost" id="restart-btn" style="display:none;margin-top:12px">Start Over</button>
+    </div>
+    <div class="frame-grid" id="frame-grid"></div>
+  </div>
+
+</main>
+
+<canvas id="hidden-canvas"></canvas>
+
+<script>
+// ── STATE ──────────────────────────────────────────────────────────
+let videoFile = null;
+let videoDuration = 0;
+let videoEl = document.getElementById('preview-video');
+let workspace = document.getElementById('crop-workspace');
+let overlay = document.getElementById('crop-overlay');
+let canvas = document.getElementById('hidden-canvas');
+let ctx = canvas.getContext('2d');
+let zipBlob = null;
+
+let crop = null; // { x, y, w, h } in VIDEO pixels
+let drawing = false, dragging = false;
+let dragStart = { x: 0, y: 0 };
+let dragCropStart = null;
+
+// ── HELPERS ────────────────────────────────────────────────────────
+function showPanel(id) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  ['s1','s2','s3'].forEach((s, i) => {
+    const el = document.getElementById(s);
+    el.classList.remove('active','done');
+    const panelIdx = { 'upload-panel':0, 'crop-panel':1, 'export-panel':2 }[id];
+    if (i < panelIdx) { el.classList.add('done'); el.querySelector('.num').textContent = '✓'; }
+    else if (i === panelIdx) el.classList.add('active');
+    else el.querySelector('.num').textContent = i + 1;
+  });
+}
+
+function setError(msg) {
+  const el = document.getElementById('error-msg');
+  if (msg) { el.textContent = msg; el.classList.add('show'); }
+  else el.classList.remove('show');
+}
+
+function formatTime(t) { return t.toFixed(1) + 's'; }
+
+// ── UPLOAD ─────────────────────────────────────────────────────────
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragging'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragging'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragging');
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+
+function handleFile(file) {
+  setError('');
+  if (!file.type.startsWith('video/')) { setError('Please upload a video file (MP4, MOV, WebM).'); return; }
+  const url = URL.createObjectURL(file);
+  const tempVid = document.createElement('video');
+  tempVid.preload = 'metadata';
+  tempVid.src = url;
+  tempVid.onloadedmetadata = () => {
+    const d = tempVid.duration;
+    if (d < 5) { setError(`Video is ${d.toFixed(1)}s — minimum is 5 seconds.`); URL.revokeObjectURL(url); return; }
+    if (d > 30) { setError(`Video is ${d.toFixed(1)}s — maximum is 30 seconds.`); URL.revokeObjectURL(url); return; }
+    videoFile = file;
+    videoDuration = d;
+    loadCropPanel(url);
+  };
+  tempVid.onerror = () => { setError('Could not read video file. Please try a different file.'); URL.revokeObjectURL(url); };
+}
+
+// ── CROP PANEL ─────────────────────────────────────────────────────
+function loadCropPanel(url) {
+  videoEl.src = url;
+  videoEl.onloadedmetadata = () => {
+    initCropOverlay();
+    document.getElementById('vid-dims').textContent = `${videoEl.videoWidth} × ${videoEl.videoHeight}`;
+    showPanel('crop-panel');
+  };
+}
+
+document.getElementById('back-btn').addEventListener('click', () => {
+  videoEl.pause();
+  videoEl.src = '';
+  fileInput.value = '';
+  crop = null;
+  showPanel('upload-panel');
+});
+
+// Playback
+const playBtn = document.getElementById('play-pause-btn');
+const scrub = document.getElementById('scrub');
+const timeDisplay = document.getElementById('time-display');
+
+playBtn.addEventListener('click', () => {
+  if (videoEl.paused) { videoEl.play(); playBtn.textContent = '⏸ Pause'; }
+  else { videoEl.pause(); playBtn.textContent = '▶ Play'; }
+});
+videoEl.addEventListener('timeupdate', () => {
+  const pct = videoDuration > 0 ? (videoEl.currentTime / videoDuration) * 100 : 0;
+  scrub.value = pct;
+  timeDisplay.textContent = `${formatTime(videoEl.currentTime)} / ${formatTime(videoDuration)}`;
+});
+videoEl.addEventListener('ended', () => { playBtn.textContent = '▶ Play'; });
+scrub.addEventListener('input', () => {
+  videoEl.currentTime = (scrub.value / 100) * videoDuration;
+});
+
+// ── CROP DRAWING ───────────────────────────────────────────────────
+function initCropOverlay() {
+  overlay.innerHTML = '';
+  crop = null;
+  updateCropUI();
+}
+
+function getVideoRect() {
+  return videoEl.getBoundingClientRect();
+}
+
+function pointerToVideoCoords(clientX, clientY) {
+  const r = videoEl.getBoundingClientRect();
+  const scaleX = videoEl.videoWidth / r.width;
+  const scaleY = videoEl.videoHeight / r.height;
+  return {
+    x: Math.round((clientX - r.left) * scaleX),
+    y: Math.round((clientY - r.top) * scaleY)
+  };
+}
+
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+workspace.addEventListener('mousedown', onDown);
+workspace.addEventListener('touchstart', e => { onDown(e.touches[0]); }, { passive: true });
+
+function onDown(e) {
+  if (e.target.classList.contains('handle')) return; // handles handled separately
+  const vr = videoEl.getBoundingClientRect();
+  const cx = e.clientX ?? e.pageX, cy = e.clientY ?? e.pageY;
+  if (cx < vr.left || cx > vr.right || cy < vr.top || cy > vr.bottom) return;
+
+  // Check if inside existing crop box → drag
+  if (crop) {
+    const p = pointerToVideoCoords(cx, cy);
+    if (p.x >= crop.x && p.x <= crop.x + crop.w && p.y >= crop.y && p.y <= crop.y + crop.h) {
+      dragging = true;
+      dragStart = p;
+      dragCropStart = { ...crop };
+      return;
+    }
+  }
+  // New crop draw
+  drawing = true;
+  const p = pointerToVideoCoords(cx, cy);
+  crop = { x: p.x, y: p.y, w: 0, h: 0 };
+  drawStart = p;
+}
+
+document.addEventListener('mousemove', onMove);
+document.addEventListener('touchmove', e => { onMove(e.touches[0]); }, { passive: true });
+
+function onMove(e) {
+  const cx = e.clientX ?? e.pageX, cy = e.clientY ?? e.pageY;
+  if (drawing) {
+    const p = pointerToVideoCoords(cx, cy);
+    const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+    crop.x = clamp(Math.min(drawStart.x, p.x), 0, vw);
+    crop.y = clamp(Math.min(drawStart.y, p.y), 0, vh);
+    crop.w = clamp(Math.abs(p.x - drawStart.x), 0, vw - crop.x);
+    crop.h = clamp(Math.abs(p.y - drawStart.y), 0, vh - crop.y);
+    updateCropUI();
+  } else if (dragging && dragCropStart) {
+    const p = pointerToVideoCoords(cx, cy);
+    const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+    const dx = p.x - dragStart.x, dy = p.y - dragStart.y;
+    crop.x = clamp(dragCropStart.x + dx, 0, vw - dragCropStart.w);
+    crop.y = clamp(dragCropStart.y + dy, 0, vh - dragCropStart.h);
+    updateCropUI();
+  }
+}
+
+document.addEventListener('mouseup', onUp);
+document.addEventListener('touchend', onUp);
+
+function onUp() {
+  if (drawing && crop && (crop.w < 10 || crop.h < 10)) { crop = null; }
+  drawing = false;
+  dragging = false;
+  dragCropStart = null;
+  updateCropUI();
+  document.getElementById('export-btn').disabled = !crop;
+}
+
+function updateCropUI() {
+  overlay.innerHTML = '';
+  if (!crop || crop.w < 2 || crop.h < 2) {
+    document.getElementById('crop-dims').textContent = 'none selected';
+    return;
+  }
+
+  const vr = videoEl.getBoundingClientRect();
+  const wr = workspace.getBoundingClientRect();
+  const scaleX = vr.width / videoEl.videoWidth;
+  const scaleY = vr.height / videoEl.videoHeight;
+  const offX = vr.left - wr.left;
+  const offY = vr.top - wr.top;
+
+  const bx = offX + crop.x * scaleX;
+  const by = offY + crop.y * scaleY;
+  const bw = crop.w * scaleX;
+  const bh = crop.h * scaleY;
+  const vw = vr.width, vh = vr.height;
+
+  // four shade rects
+  const shades = [
+    { left: offX, top: offY, width: bx - offX, height: vh },               // left
+    { left: bx + bw, top: offY, width: (offX + vw) - (bx + bw), height: vh }, // right
+    { left: bx, top: offY, width: bw, height: by - offY },                  // top
+    { left: bx, top: by + bh, width: bw, height: (offY + vh) - (by + bh) } // bottom
+  ];
+  shades.forEach(s => {
+    const d = document.createElement('div');
+    d.className = 'crop-shade';
+    Object.assign(d.style, { left: s.left+'px', top: s.top+'px', width: s.width+'px', height: s.height+'px' });
+    overlay.appendChild(d);
+  });
+
+  // crop box
+  const box = document.createElement('div');
+  box.className = 'crop-box';
+  Object.assign(box.style, { left: bx+'px', top: by+'px', width: bw+'px', height: bh+'px' });
+  overlay.appendChild(box);
+
+  document.getElementById('crop-dims').textContent = `${crop.w} × ${crop.h} px`;
+}
+
+// Redraw on resize
+window.addEventListener('resize', updateCropUI);
+
+// ── EXPORT ─────────────────────────────────────────────────────────
+document.getElementById('export-btn').addEventListener('click', startExport);
+
+async function startExport() {
+  if (!crop || crop.w < 4 || crop.h < 4) { alert('Please draw a crop region first.'); return; }
+  videoEl.pause();
+  showPanel('export-panel');
+
+  const frameCount = parseInt(document.getElementById('frame-count').value) || 60;
+  const format = document.getElementById('img-format').value;
+  const ext = format === 'image/png' ? 'png' : 'jpg';
+  const scale = parseFloat(document.getElementById('scale-select').value) || 1;
+
+  const outW = Math.round(crop.w * scale);
+  const outH = Math.round(crop.h * scale);
+  canvas.width = outW;
+  canvas.height = outH;
+
+  const zip = new JSZip();
+  const folder = zip.folder('flipbook_frames');
+  const thumbs = [];
+  const progFill = document.getElementById('prog-fill');
+  const progPct = document.getElementById('prog-pct');
+  const progLabel = document.getElementById('prog-label');
+
+  for (let i = 0; i < frameCount; i++) {
+    const t = (i / (frameCount - 1)) * videoDuration;
+    await seekTo(videoEl, t);
+    ctx.drawImage(videoEl, crop.x, crop.y, crop.w, crop.h, 0, 0, outW, outH);
+    const dataURL = canvas.toDataURL(format, 0.92);
+    const base64 = dataURL.split(',')[1];
+    const fname = `frame_${String(i + 1).padStart(3, '0')}.${ext}`;
+    folder.file(fname, base64, { base64: true });
+    if (i < 60) thumbs.push(dataURL);
+
+    const pct = Math.round(((i + 1) / frameCount) * 100);
+    progFill.style.width = pct + '%';
+    progPct.textContent = pct + '%';
+    progLabel.textContent = `Frame ${i + 1} of ${frameCount}`;
+    await new Promise(r => setTimeout(r, 0)); // yield to UI
+  }
+
+  // Build ZIP
+  progLabel.textContent = 'Building ZIP file…';
+  zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+
+  // Show thumbs
+  const grid = document.getElementById('frame-grid');
+  grid.innerHTML = '';
+  thumbs.forEach((src, i) => {
+    const wrap = document.createElement('div');
+    const img = document.createElement('img');
+    img.className = 'frame-thumb';
+    img.src = src;
+    const num = document.createElement('div');
+    num.className = 'frame-num';
+    num.textContent = `#${i + 1}`;
+    wrap.appendChild(img);
+    wrap.appendChild(num);
+    grid.appendChild(wrap);
+  });
+
+  document.getElementById('export-title').textContent = `${frameCount} frames ready!`;
+  document.getElementById('export-subtitle').textContent = `Cropped to ${outW}×${outH}px · ${(zipBlob.size / 1024).toFixed(0)} KB total`;
+  document.getElementById('done-badge').style.display = 'inline-flex';
+  document.getElementById('download-btn').style.display = 'inline-block';
+  document.getElementById('restart-btn').style.display = 'inline-block';
+}
+
+function seekTo(vid, time) {
+  return new Promise(resolve => {
+    vid.currentTime = time;
+    const onSeeked = () => { vid.removeEventListener('seeked', onSeeked); resolve(); };
+    vid.addEventListener('seeked', onSeeked);
+  });
+}
+
+document.getElementById('download-btn').addEventListener('click', () => {
+  if (!zipBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(zipBlob);
+  a.download = 'flipbook_frames.zip';
+  a.click();
+});
+
+document.getElementById('restart-btn').addEventListener('click', () => {
+  videoEl.src = '';
+  fileInput.value = '';
+  crop = null;
+  zipBlob = null;
+  document.getElementById('frame-grid').innerHTML = '';
+  document.getElementById('prog-fill').style.width = '0%';
+  document.getElementById('prog-pct').textContent = '0%';
+  document.getElementById('done-badge').style.display = 'none';
+  document.getElementById('download-btn').style.display = 'none';
+  document.getElementById('restart-btn').style.display = 'none';
+  document.getElementById('export-title').textContent = 'Extracting frames…';
+  document.getElementById('export-subtitle').textContent = 'Please wait while your flip book frames are prepared.';
+  showPanel('upload-panel');
+});
+</script>
+</body>
+</html>
